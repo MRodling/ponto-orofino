@@ -1,0 +1,610 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Apuração Automática de Ponto — OROFINO HOTEL</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+    body { font-family: 'Inter', sans-serif; background-color: #f8fafc; color: #0f172a; }
+    .drop-zone { border: 2px dashed #94a3b8; transition: all 0.2s ease; }
+    .drop-zone.dragover { border-color: #1e3a8a; background-color: #eff6ff; }
+    input[type="text"].cell-input {
+      width: 100%;
+      background: transparent;
+      text-align: center;
+      border-radius: 4px;
+      padding: 2px 4px;
+      border: 1px solid transparent;
+    }
+    input[type="text"].cell-input:focus {
+      outline: none;
+      border-color: #2563eb;
+      background-color: #ffffff;
+    }
+    @media print {
+      .no-print { display: none !important; }
+      body { background: #fff; }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Cabeçalho -->
+  <header class="bg-[#1e3a5f] text-white shadow-md no-print">
+    <div class="max-w-7xl mx-auto px-4 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+      <div>
+        <h1 class="text-xl font-bold tracking-tight flex items-center gap-2">
+          ⏱️ Apuração Automática de Cartão de Ponto
+        </h1>
+        <p class="text-xs text-slate-200 mt-0.5">
+          OROFINO HOTEL — Regra e-Ponto (Jornada 08:00 | Noturno 22:01–05:00 com redução 52m30s | H.E. 100%)
+        </p>
+      </div>
+      <div class="flex items-center gap-2">
+        <button onclick="carregarExemploRosana()" class="text-xs bg-slate-700 hover:bg-slate-600 text-white px-3 py-2 rounded-lg font-medium transition">
+          📋 Carregar Exemplo (Rosana Nov/2026)
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl w-full mx-auto px-4 py-6 flex-1 space-y-6">
+
+    <!-- Painel Superior: Upload + Configuração -->
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 no-print">
+
+      <!-- Área de Upload de Foto / PDF -->
+      <div class="lg:col-span-2 bg-white rounded-xl shadow-sm border border-slate-200 p-5 flex flex-col justify-between">
+        <div>
+          <h2 class="text-sm font-semibold text-slate-800 uppercase tracking-wider mb-3">
+            1. Jogue a Foto ou PDF do Cartão de Ponto
+          </h2>
+          <div id="dropZone" class="drop-zone rounded-xl p-6 text-center cursor-pointer bg-slate-50 hover:bg-slate-100">
+            <input type="file" id="fileInput" class="hidden" accept="image/*,.pdf" multiple />
+            <div class="text-3xl mb-2">📸</div>
+            <p class="text-sm font-medium text-slate-700">
+              Arraste as fotos (frente e verso) ou o PDF aqui, ou <span class="text-blue-700 underline">clique para selecionar</span>
+            </p>
+            <p class="text-xs text-slate-500 mt-1">Suporta JPG, PNG, WEBP e PDF</p>
+          </div>
+          <div id="fileList" class="mt-3 flex flex-wrap gap-2"></div>
+        </div>
+
+        <div class="mt-4 pt-4 border-t border-slate-100 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+          <div class="text-xs text-slate-500" id="statusMsg">
+            Aguardando arquivos para leitura automática...
+          </div>
+          <button id="btnProcessar" onclick="processarComIA()" class="bg-[#1e3a5f] hover:bg-[#162c49] text-white font-semibold text-sm px-5 py-2.5 rounded-lg shadow transition flex items-center justify-center gap-2">
+            🚀 Ler Cartão e Somar Horas
+          </button>
+        </div>
+      </div>
+
+      <!-- Painel de Chave API e Parâmetros -->
+      <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-5 space-y-4">
+        <h2 class="text-sm font-semibold text-slate-800 uppercase tracking-wider">
+          2. Configuração e Regras (e-Ponto)
+        </h2>
+
+        <div>
+          <label class="block text-xs font-medium text-slate-700 mb-1">
+            Chave da API Google Gemini (salva neste navegador)
+          </label>
+          <input type="password" id="apiKeyInput" placeholder="Cole sua chave AIzaSy..."
+            class="w-full text-sm border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:border-blue-600" />
+          <p class="text-[11px] text-slate-500 mt-1">
+            Gratuita em <a href="https://aistudio.google.com/apikey" target="_blank" class="text-blue-700 underline">aistudio.google.com</a>. Fica salva apenas no seu aparelho.
+          </p>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-medium text-slate-700 mb-1">Jornada Diária (h)</label>
+            <input type="number" id="jornadaHoras" value="8" min="1" max="12" onchange="recalcularTudo()"
+              class="w-full text-sm border border-slate-300 rounded-lg px-3 py-1.5" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-700 mb-1">Adicional H.E. (%)</label>
+            <input type="number" id="percentualHE" value="100" min="50" max="200" onchange="recalcularTudo()"
+              class="w-full text-sm border border-slate-300 rounded-lg px-3 py-1.5" />
+          </div>
+        </div>
+
+        <div class="bg-slate-50 rounded-lg p-3 text-xs text-slate-600 space-y-1 border border-slate-200">
+          <div>• <strong>Noturno:</strong> 22:01 às 05:00 (fator 52m30s)</div>
+          <div>• <strong>Prorrogação:</strong> Súmula 60 TST ativa</div>
+          <div>• <strong>Intervalo:</strong> Desconta o intervalo registrado</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Identificação do Funcionário e Competência -->
+    <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div class="flex flex-col sm:flex-row gap-4 flex-1">
+        <div class="flex-1">
+          <label class="block text-[11px] font-semibold text-slate-500 uppercase">Funcionário(a)</label>
+          <input type="text" id="nomeFuncionario" value="Rosana Barbosa de Oliveira"
+            class="w-full text-sm font-semibold text-slate-800 border-b border-slate-300 focus:border-blue-600 focus:outline-none py-1" />
+        </div>
+        <div class="sm:w-48">
+          <label class="block text-[11px] font-semibold text-slate-500 uppercase">Mês / Ano</label>
+          <input type="text" id="mesCompetencia" value="Novembro / 2026"
+            class="w-full text-sm font-semibold text-slate-800 border-b border-slate-300 focus:border-blue-600 focus:outline-none py-1" />
+        </div>
+      </div>
+
+      <div class="flex flex-wrap gap-2 no-print">
+        <button onclick="adicionarLinha()" class="text-xs bg-slate-100 hover:bg-slate-200 text-slate-800 font-medium px-3 py-2 rounded-lg border border-slate-300">
+          + Adicionar Dia
+        </button>
+        <button onclick="exportarExcel()" class="text-xs bg-emerald-700 hover:bg-emerald-800 text-white font-semibold px-4 py-2 rounded-lg shadow-sm">
+          📥 Baixar Excel (.xlsx)
+        </button>
+        <button onclick="window.print()" class="text-xs bg-slate-700 hover:bg-slate-800 text-white font-semibold px-3 py-2 rounded-lg shadow-sm">
+          🖨️ Imprimir / PDF
+        </button>
+      </div>
+    </div>
+
+    <!-- Cards de Totais Consolidados -->
+    <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+      <div class="bg-white rounded-xl border border-slate-200 p-3.5 shadow-sm">
+        <div class="text-[11px] font-semibold text-slate-500 uppercase">Horas Diurnas</div>
+        <div id="kpiDiurnas" class="text-2xl font-bold text-[#1e3a5f] mt-1">00:00</div>
+      </div>
+      <div class="bg-white rounded-xl border border-slate-200 p-3.5 shadow-sm">
+        <div class="text-[11px] font-semibold text-slate-500 uppercase">Horas Noturnas</div>
+        <div id="kpiNoturnas" class="text-2xl font-bold text-indigo-700 mt-1">00:00</div>
+      </div>
+      <div class="bg-white rounded-xl border border-slate-200 p-3.5 shadow-sm">
+        <div class="text-[11px] font-semibold text-slate-500 uppercase">H.E. Diurnas</div>
+        <div id="kpiHEDiurnas" class="text-2xl font-bold text-amber-700 mt-1">00:00</div>
+      </div>
+      <div class="bg-white rounded-xl border border-slate-200 p-3.5 shadow-sm">
+        <div class="text-[11px] font-semibold text-slate-500 uppercase">H.E. Noturnas</div>
+        <div id="kpiHENoturnas" class="text-2xl font-bold text-rose-700 mt-1">00:00</div>
+      </div>
+      <div class="bg-white rounded-xl border border-slate-200 p-3.5 shadow-sm">
+        <div class="text-[11px] font-semibold text-slate-500 uppercase">Total Geral (Dec.)</div>
+        <div id="kpiDecimais" class="text-2xl font-bold text-emerald-700 mt-1">0,00 h</div>
+      </div>
+      <div class="bg-white rounded-xl border border-slate-200 p-3.5 shadow-sm">
+        <div class="text-[11px] font-semibold text-slate-500 uppercase">Dias Trabalhados</div>
+        <div id="kpiDias" class="text-2xl font-bold text-slate-800 mt-1">0</div>
+      </div>
+    </div>
+
+    <!-- Tabela de Apuração Diária -->
+    <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+      <div class="overflow-x-auto">
+        <table class="w-full text-sm text-left border-collapse">
+          <thead>
+            <tr class="bg-[#2c4d75] text-white text-xs uppercase">
+              <th class="py-3 px-3 text-center w-14">Dia</th>
+              <th class="py-3 px-2 text-center w-24">Entrada</th>
+              <th class="py-3 px-2 text-center w-24">Início Int.</th>
+              <th class="py-3 px-2 text-center w-24">Fim Int.</th>
+              <th class="py-3 px-2 text-center w-24">Saída</th>
+              <th class="py-3 px-2 text-center w-24">H. Diurnas</th>
+              <th class="py-3 px-2 text-center w-24">H. Noturnas</th>
+              <th class="py-3 px-2 text-center w-24">H.E. Diur.</th>
+              <th class="py-3 px-2 text-center w-24">H.E. Not.</th>
+              <th class="py-3 px-3">Observações</th>
+              <th class="py-3 px-2 text-center w-10 no-print"></th>
+            </tr>
+          </thead>
+          <tbody id="tabelaCorpo" class="divide-y divide-slate-200">
+            <!-- Linhas geradas via JavaScript -->
+          </tbody>
+          <tfoot>
+            <tr class="bg-slate-100 font-bold text-slate-900 border-t-2 border-[#1e3a5f]">
+              <td colspan="5" class="py-3 px-4 text-right uppercase text-xs">Total Consolidado do Mês:</td>
+              <td id="footDiurnas" class="py-3 px-2 text-center text-[#1e3a5f]">00:00</td>
+              <td id="footNoturnas" class="py-3 px-2 text-center text-indigo-700">00:00</td>
+              <td id="footHED" class="py-3 px-2 text-center text-amber-700">00:00</td>
+              <td id="footHEN" class="py-3 px-2 text-center text-rose-700">00:00</td>
+              <td colspan="2" id="footResumo" class="py-3 px-3 text-xs text-emerald-700"></td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </div>
+
+  </main>
+
+  <script>
+    // =========================================================================
+    // ESTADO E INICIALIZAÇÃO
+    // =========================================================================
+    let arquivosSelecionados = [];
+    let registros = [];
+
+    const apiKeyInput = document.getElementById('apiKeyInput');
+    apiKeyInput.value = localStorage.getItem('orofino_gemini_key') || '';
+    apiKeyInput.addEventListener('input', () => {
+      localStorage.setItem('orofino_gemini_key', apiKeyInput.value.trim());
+    });
+
+    // Configurar Drag & Drop
+    const dropZone = document.getElementById('dropZone');
+    const fileInput = document.getElementById('fileInput');
+
+    dropZone.addEventListener('click', () => fileInput.click());
+    dropZone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      dropZone.classList.add('dragover');
+    });
+    dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+    dropZone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropZone.classList.remove('dragover');
+      adicionarArquivos(e.dataTransfer.files);
+    });
+    fileInput.addEventListener('change', (e) => adicionarArquivos(e.target.files));
+
+    function adicionarArquivos(files) {
+      for (const f of files) {
+        arquivosSelecionados.push(f);
+      }
+      renderizarListaArquivos();
+    }
+
+    function removerArquivo(idx) {
+      arquivosSelecionados.splice(idx, 1);
+      renderizarListaArquivos();
+    }
+
+    function renderizarListaArquivos() {
+      const list = document.getElementById('fileList');
+      list.innerHTML = '';
+      arquivosSelecionados.forEach((f, idx) => {
+        const badge = document.createElement('span');
+        badge.className = 'inline-flex items-center gap-1.5 bg-blue-50 text-blue-800 border border-blue-200 text-xs font-medium px-2.5 py-1 rounded-full';
+        badge.innerHTML = `📄 ${f.name} <button onclick="removerArquivo(${idx})" class="text-blue-600 hover:text-red-600 font-bold ml-1">×</button>`;
+        list.appendChild(badge);
+      });
+      document.getElementById('statusMsg').textContent = arquivosSelecionados.length
+        ? `${arquivosSelecionados.length} arquivo(s) pronto(s) para leitura.`
+        : 'Aguardando arquivos para leitura automática...';
+    }
+
+    // =========================================================================
+    // MOTOR DE CÁLCULO (REGRAS E-PONTO OROFINO HOTEL)
+    // =========================================================================
+    function parseMin(str) {
+      if (!str) return null;
+      const clean = String(str).trim();
+      const match = clean.match(/^(\d{1,2}):(\d{2})$/);
+      if (!match) return null;
+      return parseInt(match[1], 10) * 60 + parseInt(match[2], 10);
+    }
+
+    function fmtHHMM(mins) {
+      if (!mins || mins <= 0) return '00:00';
+      let h = Math.floor(mins / 60);
+      let m = Math.round(mins % 60);
+      if (m === 60) { h += 1; m = 0; }
+      return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+    }
+
+    function calcNightOverlap(startM, endM) {
+      if (startM === null || endM === null) return 0;
+      let endAdj = endM < startM ? endM + 1440 : endM;
+      const windows = [[0, 300], [1321, 1740]]; // 00:00-05:00 e 22:01-05:00 dia seg
+      let nightReal = 0;
+      for (const [ws, we] of windows) {
+        const overlap = Math.max(0, Math.min(endAdj, we) - Math.max(startM, ws));
+        nightReal += overlap;
+      }
+      return nightReal * (60.0 / 52.5);
+    }
+
+    function calcularDia(reg, jornadaMin) {
+      const ent = parseMin(reg.entrada);
+      const iniI = parseMin(reg.inicio_intervalo);
+      const fimI = parseMin(reg.fim_intervalo);
+      const sai = parseMin(reg.saida);
+
+      if (ent === null || sai === null) {
+        return { diurna: 0, noturna: 0, heDiurna: 0, heNoturna: 0 };
+      }
+
+      const endAdj = sai < ent ? sai + 1440 : sai;
+      const bruto = endAdj - ent;
+
+      let intervalo = 0;
+      if (iniI !== null && fimI !== null) {
+        const fimIAdj = fimI < iniI ? fimI + 1440 : fimI;
+        intervalo = Math.max(0, fimIAdj - iniI);
+      }
+
+      const totalReal = Math.max(0, bruto - intervalo);
+      const noturnoBruto = calcNightOverlap(ent, endAdj);
+      const noturnoInt = (iniI !== null && fimI !== null) ? calcNightOverlap(iniI, fimI) : 0;
+      const noturna = Math.max(0, noturnoBruto - noturnoInt);
+
+      const noturnoRealLiquido = noturna * (52.5 / 60.0);
+      const diurna = Math.max(0, totalReal - noturnoRealLiquido);
+
+      const heDiurna = Math.max(0, diurna - jornadaMin);
+      const totalComputado = diurna + noturna;
+      const heNoturna = Math.max(0, totalComputado - jornadaMin - heDiurna);
+
+      return { diurna, noturna, heDiurna, heNoturna };
+    }
+
+    // =========================================================================
+    // RENDERIZAÇÃO E EDIÇÃO DA TABELA
+    // =========================================================================
+    function recalcularTudo() {
+      const jornadaH = parseFloat(document.getElementById('jornadaHoras').value) || 8;
+      const jornadaMin = jornadaH * 60;
+      const tbody = document.getElementById('tabelaCorpo');
+      tbody.innerHTML = '';
+
+      let totD = 0, totN = 0, totHED = 0, totHEN = 0, diasTrab = 0;
+
+      registros.forEach((reg, idx) => {
+        const calc = calcularDia(reg, jornadaMin);
+        totD += calc.diurna;
+        totN += calc.noturna;
+        totHED += calc.heDiurna;
+        totHEN += calc.heNoturna;
+        if (calc.diurna + calc.noturna > 0) diasTrab++;
+
+        const isFolga = (!reg.entrada && !reg.saida);
+        const tr = document.createElement('tr');
+        tr.className = isFolga ? 'bg-slate-50 text-slate-500' : 'hover:bg-blue-50/40';
+
+        tr.innerHTML = `
+          <td class="py-1.5 px-2 text-center font-semibold">${reg.dia}</td>
+          <td class="py-1.5 px-1"><input type="text" class="cell-input" value="${reg.entrada || ''}" placeholder="--:--" onchange="atualizarCampo(${idx}, 'entrada', this.value)" /></td>
+          <td class="py-1.5 px-1"><input type="text" class="cell-input" value="${reg.inicio_intervalo || ''}" placeholder="--:--" onchange="atualizarCampo(${idx}, 'inicio_intervalo', this.value)" /></td>
+          <td class="py-1.5 px-1"><input type="text" class="cell-input" value="${reg.fim_intervalo || ''}" placeholder="--:--" onchange="atualizarCampo(${idx}, 'fim_intervalo', this.value)" /></td>
+          <td class="py-1.5 px-1"><input type="text" class="cell-input" value="${reg.saida || ''}" placeholder="--:--" onchange="atualizarCampo(${idx}, 'saida', this.value)" /></td>
+          <td class="py-1.5 px-2 text-center font-semibold text-slate-800">${fmtHHMM(calc.diurna)}</td>
+          <td class="py-1.5 px-2 text-center text-indigo-700">${fmtHHMM(calc.noturna)}</td>
+          <td class="py-1.5 px-2 text-center text-amber-700">${fmtHHMM(calc.heDiurna)}</td>
+          <td class="py-1.5 px-2 text-center text-rose-700">${fmtHHMM(calc.heNoturna)}</td>
+          <td class="py-1.5 px-2"><input type="text" class="cell-input !text-left" value="${reg.observacao || ''}" onchange="atualizarCampo(${idx}, 'observacao', this.value)" /></td>
+          <td class="py-1.5 px-1 text-center no-print">
+            <button onclick="removerLinha(${idx})" title="Excluir dia" class="text-slate-400 hover:text-red-600 font-bold">×</button>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+
+      const totGeralMin = totD + totN;
+      document.getElementById('kpiDiurnas').textContent = fmtHHMM(totD);
+      document.getElementById('kpiNoturnas').textContent = fmtHHMM(totN);
+      document.getElementById('kpiHEDiurnas').textContent = fmtHHMM(totHED);
+      document.getElementById('kpiHENoturnas').textContent = fmtHHMM(totHEN);
+      document.getElementById('kpiDecimais').textContent = (totGeralMin / 60).toFixed(2).replace('.', ',') + ' h';
+      document.getElementById('kpiDias').textContent = diasTrab;
+
+      document.getElementById('footDiurnas').textContent = fmtHHMM(totD);
+      document.getElementById('footNoturnas').textContent = fmtHHMM(totN);
+      document.getElementById('footHED').textContent = fmtHHMM(totHED);
+      document.getElementById('footHEN').textContent = fmtHHMM(totHEN);
+      document.getElementById('footResumo').textContent = (totHED + totHEN === 0)
+        ? 'Sem horas extras no período'
+        : `Total H.E.: ${fmtHHMM(totHED + totHEN)}`;
+    }
+
+    function atualizarCampo(idx, campo, valor) {
+      let v = valor.trim();
+      if (['entrada', 'inicio_intervalo', 'fim_intervalo', 'saida'].includes(campo) && /^\d:\d{2}$/.test(v)) {
+        v = '0' + v;
+      }
+      registros[idx][campo] = v || null;
+      recalcularTudo();
+    }
+
+    function adicionarLinha() {
+      const proxDia = registros.length > 0 ? (Number(registros[registros.length - 1].dia) || 0) + 1 : 1;
+      registros.push({ dia: proxDia, entrada: null, inicio_intervalo: null, fim_intervalo: null, saida: null, observacao: '' });
+      recalcularTudo();
+    }
+
+    function removerLinha(idx) {
+      registros.splice(idx, 1);
+      recalcularTudo();
+    }
+
+    // =========================================================================
+    // LEITURA POR INTELIGÊNCIA ARTIFICIAL (GEMINI VISION API)
+    // =========================================================================
+    function fileToBase64(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result.split(',')[1]);
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+    }
+
+    async function processarComIA() {
+      const apiKey = apiKeyInput.value.trim();
+      if (!apiKey) {
+        alert('Por favor, cole sua Chave da API do Google Gemini no campo de configuração ao lado.');
+        apiKeyInput.focus();
+        return;
+      }
+      if (arquivosSelecionados.length === 0) {
+        alert('Selecione ou arraste pelo menos uma foto ou PDF do cartão de ponto.');
+        return;
+      }
+
+      const btn = document.getElementById('btnProcessar');
+      const status = document.getElementById('statusMsg');
+      btn.disabled = true;
+      btn.textContent = '⏳ Lendo cartão de ponto...';
+      status.textContent = 'Analisando imagem e extraindo horários manuscritos...';
+
+      try {
+        const parts = [{
+          text: `Você é um especialista em leitura de cartões de ponto manuscritos e impressos do Brasil.
+Analise as imagens/PDFs anexados deste cartão de ponto e extraia TODOS os dias do mês (1 a 31).
+Retorne APENAS um JSON válido com a estrutura:
+{
+  "funcionario": "Nome do funcionário",
+  "mes_ano": "Mês / Ano",
+  "registros": [
+    {
+      "dia": 1,
+      "entrada": "05:30",
+      "inicio_intervalo": "09:30",
+      "fim_intervalo": "11:00",
+      "saida": "13:30",
+      "observacao": ""
+    }
+  ]
+}
+Regras:
+- Se o dia estiver marcado como FOLGA, FERIADO, DESCANSO ou em branco, deixe entrada, inicio_intervalo, fim_intervalo e saida como null e coloque o texto na observacao.
+- Padronize horários no formato HH:MM (ex: "9:55" -> "09:55", "6:00" -> "06:00").
+- Não invente horários.`
+        }];
+
+        for (const f of arquivosSelecionados) {
+          const b64 = await fileToBase64(f);
+          parts.push({
+            inline_data: {
+              mime_type: f.type || 'image/jpeg',
+              data: b64
+            }
+          });
+        }
+
+        const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ parts }],
+            generationConfig: {
+              response_mime_type: 'application/json',
+              temperature: 0.1
+            }
+          })
+        });
+
+        if (!response.ok) {
+          const errData = await response.json().catch(() => ({}));
+          throw new Error(errData.error?.message || `Erro HTTP ${response.status}`);
+        }
+
+        const data = await response.json();
+        const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
+        const parsed = JSON.parse(rawText);
+
+        if (parsed.funcionario) document.getElementById('nomeFuncionario').value = parsed.funcionario;
+        if (parsed.mes_ano) document.getElementById('mesCompetencia').value = parsed.mes_ano;
+        if (Array.isArray(parsed.registros)) {
+          registros = parsed.registros;
+          recalcularTudo();
+          status.textContent = '✅ Leitura concluída! Confira os horários na tabela abaixo.';
+        }
+      } catch (err) {
+        console.error(err);
+        alert('Erro ao ler o cartão de ponto: ' + err.message);
+        status.textContent = '❌ Falha na leitura. Verifique sua chave de API ou a nitidez da foto.';
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '🚀 Ler Cartão e Somar Horas';
+      }
+    }
+
+    // =========================================================================
+    // EXPORTAR PARA EXCEL (.XLSX)
+    // =========================================================================
+    function exportarExcel() {
+      const func = document.getElementById('nomeFuncionario').value || 'Funcionario';
+      const mes = document.getElementById('mesCompetencia').value || 'Periodo';
+      const jornadaMin = (parseFloat(document.getElementById('jornadaHoras').value) || 8) * 60;
+
+      const rows = [
+        ['OROFINO HOTEL — APURAÇÃO DE CARTÃO DE PONTO'],
+        [`Funcionário: ${func}`, `Competência: ${mes}`],
+        [],
+        ['Dia', 'Entrada', 'Início Intervalo', 'Fim Intervalo', 'Saída', 'Horas Diurnas', 'Horas Noturnas', 'H.E. Diurnas', 'H.E. Noturnas', 'Observações']
+      ];
+
+      let totD = 0, totN = 0, totHED = 0, totHEN = 0;
+      registros.forEach(r => {
+        const c = calcularDia(r, jornadaMin);
+        totD += c.diurna; totN += c.noturna; totHED += c.heDiurna; totHEN += c.heNoturna;
+        rows.push([
+          r.dia,
+          r.entrada || '',
+          r.inicio_intervalo || '',
+          r.fim_intervalo || '',
+          r.saida || '',
+          fmtHHMM(c.diurna),
+          fmtHHMM(c.noturna),
+          fmtHHMM(c.heDiurna),
+          fmtHHMM(c.heNoturna),
+          r.observacao || ''
+        ]);
+      });
+
+      rows.push([
+        'TOTAL', '', '', '', '',
+        fmtHHMM(totD), fmtHHMM(totN), fmtHHMM(totHED), fmtHHMM(totHEN),
+        `Total Decimal: ${((totD + totN) / 60).toFixed(2)} h`
+      ]);
+
+      const ws = XLSX.utils.aoa_to_sheet(rows);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Apuração de Ponto');
+      XLSX.writeFile(wb, `Apuracao_Ponto_${func.replace(/\s+/g, '_')}.xlsx`);
+    }
+
+    // =========================================================================
+    // EXEMPLO PRÉ-CARREGADO (ROSANA BARBOSA - NOVEMBRO 2026)
+    // =========================================================================
+    function carregarExemploRosana() {
+      document.getElementById('nomeFuncionario').value = 'Rosana Barbosa de Oliveira';
+      document.getElementById('mesCompetencia').value = 'Novembro / 2026';
+      registros = [
+        { dia: 1, entrada: null, inicio_intervalo: null, fim_intervalo: null, saida: null, observacao: 'FOLGA' },
+        { dia: 2, entrada: '06:00', inicio_intervalo: '09:40', fim_intervalo: '09:55', saida: '12:16', observacao: 'TROCA C/ 09/11' },
+        { dia: 3, entrada: '05:30', inicio_intervalo: '09:30', fim_intervalo: '11:00', saida: '13:30', observacao: '' },
+        { dia: 4, entrada: '05:30', inicio_intervalo: '09:32', fim_intervalo: '11:03', saida: '13:30', observacao: '' },
+        { dia: 5, entrada: '05:30', inicio_intervalo: '09:30', fim_intervalo: '11:00', saida: '13:30', observacao: '' },
+        { dia: 6, entrada: '05:30', inicio_intervalo: '09:34', fim_intervalo: '11:07', saida: '13:30', observacao: '' },
+        { dia: 7, entrada: null, inicio_intervalo: null, fim_intervalo: null, saida: null, observacao: 'FOLGA' },
+        { dia: 8, entrada: '06:00', inicio_intervalo: '09:38', fim_intervalo: '09:53', saida: '12:15', observacao: '(6hs)' },
+        { dia: 9, entrada: null, inicio_intervalo: null, fim_intervalo: null, saida: null, observacao: 'FOLGA DO feriado dia 2-11' },
+        { dia: 10, entrada: '05:30', inicio_intervalo: '09:34', fim_intervalo: '11:11', saida: '13:30', observacao: '' },
+        { dia: 11, entrada: '05:30', inicio_intervalo: '09:14', fim_intervalo: '10:49', saida: '13:30', observacao: '' },
+        { dia: 12, entrada: '05:30', inicio_intervalo: '09:32', fim_intervalo: '11:02', saida: '13:31', observacao: '' },
+        { dia: 13, entrada: '05:30', inicio_intervalo: '09:39', fim_intervalo: '11:09', saida: '13:30', observacao: '' },
+        { dia: 14, entrada: '05:30', inicio_intervalo: '08:35', fim_intervalo: '08:50', saida: '11:02', observacao: '' },
+        { dia: 15, entrada: null, inicio_intervalo: null, fim_intervalo: null, saida: null, observacao: 'FOLGA e feriado' },
+        { dia: 16, entrada: '06:00', inicio_intervalo: '09:00', fim_intervalo: '09:15', saida: '12:17', observacao: '(6hs)' },
+        { dia: 17, entrada: '05:30', inicio_intervalo: '09:35', fim_intervalo: '11:22', saida: '13:30', observacao: '' },
+        { dia: 18, entrada: '05:30', inicio_intervalo: '09:36', fim_intervalo: '11:08', saida: '13:30', observacao: '' },
+        { dia: 19, entrada: '05:30', inicio_intervalo: '09:23', fim_intervalo: '10:53', saida: '13:30', observacao: '' },
+        { dia: 20, entrada: '05:30', inicio_intervalo: '09:00', fim_intervalo: '10:35', saida: '11:48', observacao: 'TROCA C/ 23/11' },
+        { dia: 21, entrada: '05:30', inicio_intervalo: '09:27', fim_intervalo: '09:42', saida: '11:46', observacao: '' },
+        { dia: 22, entrada: null, inicio_intervalo: null, fim_intervalo: null, saida: null, observacao: 'FOLGA' },
+        { dia: 23, entrada: null, inicio_intervalo: null, fim_intervalo: null, saida: null, observacao: 'FOLGA DO FERIADO - DIA 20/11' },
+        { dia: 24, entrada: '05:30', inicio_intervalo: '09:05', fim_intervalo: '10:37', saida: '13:30', observacao: '' },
+        { dia: 25, entrada: '05:31', inicio_intervalo: '09:30', fim_intervalo: '11:00', saida: '13:30', observacao: '' },
+        { dia: 26, entrada: '05:30', inicio_intervalo: '09:32', fim_intervalo: '11:05', saida: '13:10', observacao: '' },
+        { dia: 27, entrada: '05:30', inicio_intervalo: '09:35', fim_intervalo: '11:05', saida: '12:40', observacao: '' },
+        { dia: 28, entrada: null, inicio_intervalo: null, fim_intervalo: null, saida: null, observacao: 'FOLGA' },
+        { dia: 29, entrada: '06:00', inicio_intervalo: '08:50', fim_intervalo: '09:05', saida: '12:15', observacao: '(6hs)' },
+        { dia: 30, entrada: '06:00', inicio_intervalo: '09:40', fim_intervalo: '09:55', saida: '12:15', observacao: '(6hs)' }
+      ];
+      recalcularTudo();
+    }
+
+    // Inicializa com o exemplo carregado para demonstração imediata
+    carregarExemploRosana();
+  </script>
+</body>
+</html>
